@@ -104,13 +104,19 @@ def update_memory(
     refs = snapshot.get("refs") or []
     alerts = list(snapshot.get("alerts") or [])
     statuses = list(snapshot.get("statuses") or [])
-    step = int((ctx or {}).get("step_index") or 0)
+    raw_step = (ctx or {}).get("step_index")
+    if raw_step is None:
+        sid_str = str(snapshot.get("snapshot_id") or "")
+        m_sid = re.search(r"(\d+)$", sid_str)
+        raw_step = int(m_sid.group(1)) if m_sid else 0
+    step = int(raw_step)
     events = _read_page_events(memory, ctx)
 
     # Chỉ lấy thông tin cọc từ nguồn có cả nhãn mức cọc và tài khoản.
-    wallet = re.search(r"mức cọc(?:\s+quy định)?[:\s]*[\d.,]+", text, re.I)
-    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?=$|[\s,.;])", text) if wallet else None
-    if tk_match:
+    deposit_match = re.search(r"mức cọc(?:\s+quy định)?[:\s]*([\d.,]+(?:\s*(?:đ|d|vnd))?)", text, re.I)
+    # Nhãn nút Copy có thể dính ngay sau mã tài khoản trong innerText.
+    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?![\w-])", text)
+    if deposit_match and tk_match:
         account = tk_match.group(1)
         _put_verified(
             memory,
@@ -122,8 +128,6 @@ def update_memory(
             exact_text=account,
         )
 
-    deposit_match = re.search(r"mức cọc(?:\s+quy định)?[:\s]*([\d.,]+(?:\s*(?:đ|d|vnd))?)", text, re.IGNORECASE)
-    if deposit_match and tk_match:
         amount = deposit_match.group(1).strip()
         _put_verified(
             memory,
