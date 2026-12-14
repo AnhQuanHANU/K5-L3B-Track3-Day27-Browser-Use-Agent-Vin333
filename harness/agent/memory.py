@@ -114,7 +114,7 @@ def update_memory(
 
     # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
     # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
-    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+)\b", text)
+    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?=\s|$|[^\w-])", text)
     if tk_match:
         account = re.sub(r"Copy$", "", tk_match.group(1))
         _put_verified(
