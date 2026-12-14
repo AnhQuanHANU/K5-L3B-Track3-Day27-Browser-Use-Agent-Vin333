@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from harness.agent import semantics as ui
 from harness.runtime.agent_dom import aria_tree, collect_raw, wait_dom_settled
 from harness.runtime.types import MAX_SNAPSHOT_CHARS, RefItem, Snapshot
 
@@ -64,12 +65,22 @@ def observe_page(page: Any, seq: int) -> Snapshot:
             "described_by": it["described_by"],
             "options": it["options"],
             "checked": it["checked"],
+            "disabled": bool(it.get("disabled")),
             "href": it["href"],
             "src": it["src"],
             "opacity": it["opacity"],
             "bbox": it["bbox"],
             "fingerprint": fingerprint,
         })
+
+    # Công cụ thị giác của runtime ghép theo hậu tố "vị trí N".
+    # Chỉ chuẩn hóa khi ARIA cho đủ sáu số duy nhất, không suy từ thứ tự DOM.
+    images = [r for r in refs if r["role"] == "img"]
+    slots = [re.search(ui.SLOT, r["name"], re.I) for r in images]
+    if len(images) == 6 and {m[1] for m in slots if m} == set("123456"):
+        for image, match in zip(images, slots):
+            if not image["name"].endswith("vị trí " + match[1]):
+                image["name"] += " · vị trí " + match[1]
 
     # innerText nối nhãn nút Copy với giá trị liền trước trên cùng dòng.
     text = str(raw.get("text") or "")

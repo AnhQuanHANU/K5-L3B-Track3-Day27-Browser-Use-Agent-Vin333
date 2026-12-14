@@ -38,6 +38,10 @@ def _compact_block(match: re.Match[str], context: str) -> str:
                         "step", "name", "region", "error_code", "gate_verdict", "detail"
                     ) if k in item})
             data["tried_actions_log"] = failures[-3:]
+            # Những lần bấm hợp lệ cũng có thể là chu trình mở/đóng vô ích.
+            recent = [x.get("name") for x in log[-8:] if isinstance(x, dict) and x.get("name")]
+            if len(recent) != len(set(recent)) and not any("Bánh số" in n for n in recent):
+                data["recent_actions"] = recent
     if tag == "unverified_hypotheses" and isinstance(data, list) and context == "khi_ap":
         # Mô tả bìa và chữ số ngăn thẻ thuộc thao tác tìm sách, không phải quy chế.
         data = [x for x in data if not isinstance(x, dict)
@@ -87,6 +91,10 @@ def compress_context(
             except ValueError:
                 refs = None
             if isinstance(refs, list) and all(isinstance(r, dict) for r in refs):
+                disabled = {r["ref"] for r in snapshot.get("refs") or [] if r.get("disabled")}
+                for ref in refs:
+                    if ref.get("ref") in disabled:
+                        ref["disabled"] = True
                 if context == "khi_ap":
                     before = _trim_dom(before, refs, snapshot.get("text") or "")
                 for ref in refs:
