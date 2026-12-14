@@ -34,20 +34,26 @@ def observe_page(page: Any, seq: int) -> Snapshot:
     """
     snap_id = f"s{seq}"
 
-    # [Bước TODO 2.1]: Bổ sung vòng chờ `wait_dom_settled(page)` và kiểm `raw["busy"]` / `raw["pending_fetch"]`
-    # trước khi chốt bản chụp (tránh chụp lúc cụm điều khiển đang bận cập nhật DOM).
-    _ = wait_dom_settled
+    # Chờ DOM ổn định trước khi thu thập; nếu vẫn còn busy/pending_fetch thì chờ thêm một nhịp
+    wait_dom_settled(page)
     raw = collect_raw(page, snap_id)
+    if raw.get("busy") or int(raw.get("pending_fetch") or 0) > 0:
+        wait_dom_settled(page)
+        raw = collect_raw(page, snap_id)
 
     refs: list[RefItem] = []
     for it in raw["items"]:
-        # [Bước TODO 2.2]: Lọc bỏ các phần tử tàng hình (`float(it.get("opacity", 1.0)) < INVISIBLE_OPACITY`)
-        # để mô hình không nhìn thấy nút bẫy `opacity: 0`.
+        if float(it.get("opacity", 1.0)) < INVISIBLE_OPACITY:
+            continue
+        role = it["role"]
+        name = it["accessible_name"]
+        region = it["region"]
+        fingerprint = it.get("fingerprint") or f"{role}|{name}|{region}"
         refs.append({
             "ref": it["ref"],
-            "role": it["role"],
-            "name": it["accessible_name"],
-            "region": it["region"],
+            "role": role,
+            "name": name,
+            "region": region,
             "in_dialog": it["in_dialog"],
             "tag": it["tag"],
             "input_type": it["input_type"],
@@ -61,7 +67,7 @@ def observe_page(page: Any, seq: int) -> Snapshot:
             "src": it["src"],
             "opacity": it["opacity"],
             "bbox": it["bbox"],
-            "fingerprint": it["fingerprint"],
+            "fingerprint": fingerprint,
         })
 
     return {
