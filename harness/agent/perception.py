@@ -1,6 +1,7 @@
 """Mô-đun [2] — Quan sát DOM & Cây WAI-ARIA thuần túy (`harness/agent/perception.py`, 0 phụ thuộc `memory`)."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from harness.runtime.agent_dom import aria_tree, collect_raw, wait_dom_settled
@@ -70,10 +71,14 @@ def observe_page(page: Any, seq: int) -> Snapshot:
             "fingerprint": fingerprint,
         })
 
+    # innerText nối nhãn nút Copy với giá trị liền trước trên cùng dòng.
+    text = str(raw.get("text") or "")
+    if any(r["role"] == "button" and r["name"].casefold().startswith("copy") for r in refs):
+        text = re.sub(r"(?<=\w)Copy(?=\s|$)", " Copy", text)
     return {
         "snapshot_id": snap_id,
         "refs": refs,
-        "text": str(raw.get("text") or "")[:MAX_SNAPSHOT_CHARS],
+        "text": text[:MAX_SNAPSHOT_CHARS],
         "ax_tree": aria_tree(page),
         "alerts": list(raw.get("alerts") or []),
         "statuses": list(raw.get("statuses") or []),

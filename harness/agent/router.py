@@ -7,7 +7,8 @@ from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     refs = [r for r in snapshot.get("refs") or [] if float(r.get("opacity", 1)) >= 0.05]
-    labels = " ".join(f"{r.get('name', '')} {r.get('region', '')}" for r in refs).casefold()
+    labels = " ".join(f"{r.get('name', '')} {r.get('region', '')}" for r in refs
+                      if not r.get("name", "").casefold().startswith(("cửa ", "cổng "))).casefold()
     roles = [r.get("role") for r in refs]
     otp = any(r.get("autocomplete") == "one-time-code" for r in refs)
     password = any(r.get("input_type") == "password" for r in refs)
@@ -37,7 +38,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     effort = "low"
     if failures >= 2 or ctx.get("weak_requested_upgrade"):
         model, effort, reason = "gemini-3.8-flash", "medium", "Cần xem lại chiến lược sau lỗi hoặc yêu cầu nâng cấp"
-    elif alert or otp or context == "thu_ngan" or (context == "khi_ap" and form):
+    elif alert or otp or (context == "thu_ngan" and form) or (context == "khi_ap" and form):
         model, effort, reason = "gemini-3.5-flash-lite", "medium", "Kiểm tra cảnh báo, giao dịch hoặc quy chế"
     elif form or shelf or failures or "bánh số" in labels:
         model, reason = "gemini-3.1-flash-lite", "Đọc biểu mẫu, kết quả thị giác hoặc kiểm tra lại thao tác"

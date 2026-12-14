@@ -27,8 +27,12 @@ def run_script_pipeline(page: Any, credentials: Mapping[str, Any]) -> dict[str, 
       hay giữ script thật gọn rồi chuyển nhanh `fallback_to_agent=True`? Ghi rõ đánh đổi vào `harness/REPORT.md`.
     """
     kiosk_btn = page.get_by_role("button", name="Trạm kiểm thẻ thành viên", exact=True)
-    if kiosk_btn.count() == 1 and kiosk_btn.is_visible():
-        kiosk_btn.click(timeout=2000)
+    try:
+        if kiosk_btn.count() == 1 and kiosk_btn.is_visible():
+            kiosk_btn.click(timeout=900)
+    except Exception:
+        return {"ok": False, "passed": False, "error_code": "STALE_REF",
+                "fallback_to_agent": True, "detail": "Trạm xác thực thay đổi trong lúc mở"}
 
     required_selectors = ("#member-id", "#member-password", "#booking-ref", "#btn-checkin-submit")
 
@@ -63,5 +67,5 @@ def run_script_pipeline(page: Any, credentials: Mapping[str, Any]) -> dict[str, 
         "passed": True,
         "error_code": "OK",
         "fallback_to_agent": True,
-        "detail": "Bản nền đã gửi biểu mẫu Tiền Sảnh bằng script $0.",
+        "detail": "Đã gửi biểu mẫu Tiền Sảnh bằng script $0.",
     }

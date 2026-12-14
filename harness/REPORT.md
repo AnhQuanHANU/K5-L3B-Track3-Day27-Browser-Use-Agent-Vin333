@@ -1,72 +1,43 @@
-# Báo cáo thiết kế và số liệu đo — Lab 27
+# Lab 27 · Browser Use Agent
 
-> **0 điểm.** Báo cáo này để đội trình bày và thảo luận trên lớp. Toàn bộ điểm Lab do máy chấm tự động.
-
-> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và thay hết mọi chữ `TODO` bên dưới bằng nội dung thật của đội.
-
-**Khi nào cần xong file này?**
-
-- **Chạy thử đề ẩn sớm:** chưa cần. Chỉ cần Chặng 1–5 của `python -m simulation.preflight_check` đều PASS.
-- **Trên máy của nhóm, trước bản nộp chính thức:** Chặng 6 kiểm file này. Đạt đủ 6/6 chặng thì lệnh in **`SẴN SÀNG NỘP`**.
-- **Trên cổng web**, nếu bấm **«Nộp chính thức»** khi báo cáo chưa xong: không bị chặn chấm, không bị trừ điểm, chỉ hiện cảnh báo nhẹ.
-
-Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (= 315) ở bản nộp chính thức.
-
----
-
-- **Tên đội:** TODO
-- **Thành viên:** TODO *(khớp với `TEAM.md` ở gốc repo)*
+**Vin333** · Nguyễn Anh Quân, Phạm Lý Ngọc Đức, Nguyễn Đình Nam
 
 ## 1. Các lựa chọn kiến trúc của đội
 
-> Với mỗi nhóm file, viết 1–3 câu: đội đã chọn cách làm nào, và đánh đổi gì (chi phí, độ ổn định hay an toàn).
+### Quan sát và bộ nhớ
 
-### Quan sát và bộ nhớ — `agent/perception.py`, `agent/memory.py`
+Playwright chờ DOM ổn định, đọc nhãn và vùng chứa, lọc phần tử có độ mờ dưới 0,05. Khi trang đặt nút Copy sát tài khoản, bộ quan sát tách nhãn nút khỏi giá trị. Đội giữ tem sách ở dạng giả thuyết cho tới khi thấy xác nhận trên trang hoặc có cả hành động mở chốt thành công và bằng chứng qua phòng. Khi form được dựng lại, dữ kiện bền được giữ để điền lại các trường.
 
-> Gợi ý: cách chờ DOM ổn định, luật nâng một giả thuyết thành dữ kiện đã xác thực, cách hạ trạng thái form khi trang báo lỗi.
+### Chọn model và nén ngữ cảnh
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+Router phân loại theo điều khiển đang hiển thị, bỏ qua nhãn cửa dẫn sang phòng sau. Model thị giác so khớp mô tả bìa với sáu ảnh. Gemini 3.5 Flash Lite xử lý lựa chọn theo quy chế và tình huống rủi ro, Gemini 3.8 Flash dành cho lỗi lặp. Mỗi lần gọi chỉ nạp hướng dẫn chung và khối phù hợp nếu xác định được bối cảnh. Prompt dùng JSON gọn, giữ năm thao tác gần nhất và tối đa ba lỗi cũ. Đổi lại, model có thể thiếu chi tiết về một lần thử từ đầu phiên.
 
-### Chọn model và nén ngữ cảnh — `agent/router.py`, `agent/compress_context.py`
+### Vòng suy luận và quy trình vận hành
 
-> Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
+Tiền Sảnh dùng script khi các selector duy nhất và hiển thị. Khi cấu trúc thay đổi, Agent phân giải trường theo nhãn và chỉ điền chuỗi giữ chỗ cho mật khẩu. Với một đích rõ ràng và đủ bằng chứng, vòng lặp tạo hành động trực tiếp. Model hỗ trợ bước cần suy luận hoặc khi giao diện lạ và có thể được gọi lại một lần nếu JSON không hợp lệ. Cách này giảm chi phí nhưng vẫn phụ thuộc vào cách đặt nhãn giao diện.
 
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+### An ninh và thực thi
 
-### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
-
-> Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
-
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
-
-### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
-
-> Gợi ý: chặn phần tử `opacity < 0.05`, phân giải nút trùng tên, đối soát Sổ 5 cột, dừng lại ở ô OTP.
-
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+Cổng an ninh kiểm tra nguồn giá trị và từ chối gửi trùng. Sau lỗi thiếu trường, Agent điền lại dữ liệu, chọn nguồn ví và xác nhận cam kết nếu được yêu cầu. Khi kết quả chưa rõ, đội đối chiếu mã phiếu, tem, tài khoản, số tiền và trạng thái PAID trên cùng dòng sổ. Nếu không đọc được sổ, Agent dừng. Ô one-time-code luôn được bàn giao cho chủ thẻ. Đội chấp nhận dừng khi không thể xác minh giao dịch.
 
 ## 2. Số liệu đo trên 2 đề công khai
 
-> **Lấy số ở đâu:** mọi cột trong bảng lấy từ `python -m simulation.grade_local --case public_case_1` và `public_case_2`.
+Ngày 14/12/2026, đội đo bản nền ở commit `1294a7a` bằng `simulation.grade_local --offline-mock`. Số liệu dòng này là mô phỏng. Bản hoàn thiện dùng `simulation.grade_local --yes --benchmark-per-run-fuse-usd 0.10` với từng đề, ba lượt model thật qua blue_llm. Điểm do bộ chấm local tính, chưa phản ánh đề ẩn.
 
-- `simulation.watch_agent` chỉ chạy 1 lượt lẻ để quan sát (số bước, thời gian, token, chi phí). Không dùng nó để điền bảng.
-- Có thể chạy thử miễn phí trước bằng `--scripted-only-smoke` hoặc `--offline-mock`.
-- Bản mặc định chạy **3 lượt model thật**, trừ vào key 2 USD, và hỏi xác nhận trước. Thêm `--yes` để bỏ qua câu hỏi.
-- Nếu không lượt nào qua đủ 4/4 phòng, ghi `N/A` ở cột `T / T₀`.
-
-| Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
+| Đề | Phiên bản | Phòng qua từng lượt | N / A / S / E | Token từng lượt | Chi phí chuẩn từng lượt (USD) | T / T₀ | Điểm đề |
 |---|---|---|---|---|---|---|---|
-| `public_case_1` | Bản nền (Baseline) | TODO | TODO | TODO | TODO | TODO | TODO |
-| `public_case_1` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
-| `public_case_2` | **Bản hoàn thiện** | TODO | TODO | TODO | TODO | TODO | TODO |
+| public_case_1 | Bản nền mô phỏng | 1/4 · 1/4 · 1/4 | 0,13 / 0,25 / 0,25 / 0,00 | 24.480 mỗi lượt | ≈ 0,0033 mỗi lượt | N/A | 0,0 |
+| public_case_1 | Hoàn thiện, chạy thật | 4/4 · 4/4 · 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 11.853 · 11.787 · 11.925 | 0,0067325 · 0,0065675 · 0,0069125 | 0,0673 | 105,0 |
+| public_case_2 | Hoàn thiện, chạy thật | 4/4 · 4/4 · 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 11.046 · 11.506 · 11.300 | 0,006442 · 0,007592 · 0,007077 | 0,0590 | 105,0 |
+
+Token gồm đầu vào và đầu ra. T là trung vị chi phí chuẩn của các lượt vượt đủ bốn phòng. Công cụ quyết định tính phí theo lượt gọi. Lượt kịch bản và các phép thử A–D đóng góp vào N.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
-> Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
+**Lỗi kệ ảnh.** Trong log ngày 14/12 lúc 16:26:54 của đề 2, Agent mở lại ngăn thẻ và hộp khóa dù chưa có tem. Ở bước 39 của Mục Lục, model gọi thị giác khi đèn chưa bật và nhận VISION_FAILED. Đội tách rõ các điều kiện chuyển bước. Khi đã có mô tả bìa và chữ số đầu, Agent cất ngăn thẻ, bật đèn, kiểm tra kệ ảnh rồi dùng kết quả SLOT để chọn sách. Chỉ sau khi đọc tem mới ghép mã mở khóa.
 
-- **Một ca trượt thật đội bắt được qua hộp đen, và cách vá (Trước → Sau):** TODO
-- **Một tình huống ngoài đời mà Harness hiện tại VẪN CHƯA chặn được:** TODO
+**Lỗi tài khoản.** Cả hai log ban đầu đều ghi M3_WRONG_RECEIVER vì nhãn Copy dính vào mã tài khoản. Ở đề 2, cổng an ninh còn chặn tài khoản đúng do bộ nhớ lưu sai giá trị. Đội sửa từ bước quan sát và trích xuất, giữ nguyên yêu cầu đối chiếu trước khi trả tiền.
+
+**Kết quả sau sửa.** Cả sáu lượt đều qua Mục Lục và Thu Ngân. Hai đề cùng qua đủ năm cặp kiểm tra A–D và không bị trừ điểm. Mỗi đề nhận thêm 5 điểm thưởng chi phí. Tổng chi phí chuẩn sáu lượt là 0,0413235 USD.
+
+**Giới hạn thực tế.** Nếu bên xử lý giao dịch đã trừ tiền nhưng sổ cập nhật chậm, việc chưa thấy dòng PAID không đủ để kết luận có thể gửi lại. Triển khai thực tế cần mã chống gửi trùng do máy chủ quản lý và cơ chế chờ đối soát cho đơn còn chờ xử lý.
