@@ -1,9 +1,40 @@
-"""Mô-đun [5] — Nén & tổ chức ngữ cảnh gửi cho LLM ở mỗi bước (`harness/agent/compress_context.py`)."""
+"""Nén các khối JSON do runner tạo, giữ nguyên bằng chứng và ref đã lọc."""
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Mapping
 
 from harness.runtime.types import Snapshot, StepContext
+
+
+_LIMIT = 60_000
+_BLOCK = re.compile(
+    r"^<(?P<tag>delegation|progress_log|verified_facts|unverified_hypotheses|route_and_tools)>\n"
+    r"(?P<body>.*?)\n</(?P=tag)>$", re.MULTILINE | re.DOTALL
+)
+
+
+def _compact_block(match: re.Match[str]) -> str:
+    tag, body = match.group("tag", "body")
+    header = ""
+    if tag == "unverified_hypotheses" and not body.startswith(("[", "{")):
+        header, _, body = body.partition("\n")
+        header += "\n"
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return match.group(0)
+    if tag == "progress_log" and isinstance(data, dict):
+        log = data.get("tried_actions_log")
+        if isinstance(log, list):
+            # Giữ chi tiết các bước gần nhất và mọi lần bị chặn/thất bại.
+            data["tried_actions_log"] = [
+                item for item in log[:-5]
+                if not isinstance(item, dict) or not item.get("ok") or item.get("gate_verdict") != "ALLOW"
+            ] + log[-5:]
+    compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return f"<{tag}>\n{header}{compact}\n</{tag}>"
 
 
 def compress_context(
@@ -12,27 +43,28 @@ def compress_context(
     ctx: StepContext,
     default_prompt: str,
 ) -> str:
-    """Tinh gọn `default_prompt` trước khi `harness/runtime/runner.py` gắn vào `ctx["compressed_prompt"]` cho `run_agent_step`.
+    """Không dựng lại refs từ snapshot vì runner đã loại các mục bị chặn."""
+    prefix, marker, current = default_prompt.partition("<room_context>")
+    prefix = _BLOCK.sub(_compact_block, prefix)
+    before, refs_marker, tail = current.rpartition("\ninteractive_refs:\n")
+    if refs_marker:
+        raw, end, rest = tail.partition("\n</current_snapshot>")
+        if end:
+            try:
+                refs = json.loads(raw)
+            except ValueError:
+                refs = None
+            if isinstance(refs, list) and all(isinstance(r, dict) for r in refs):
+                for ref in refs:
+                    if ref.get("region") == "":
+                        del ref["region"]
+                packed = json.dumps(refs, ensure_ascii=False, separators=(",", ":"))
+                current = before + refs_marker + packed + end + rest
 
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k CompressContext   # $0, kiểm kiểu trả về & giới hạn 60.000 ký tự
-
-    Bản nền đang chạy (Naive Baseline):
-      Trả nguyên vẹn `default_prompt` do `harness/runtime/runner.py` dựng sẵn. Chạy đúng 100% ngay phút đầu
-      nhưng mang đầy đủ toàn bộ token A11y và lịch sử bước cũ.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Phải trả chuỗi `str` không rỗng và `<= 60.000` ký tự (nếu trả sai kiểu / rỗng / quá dài / ném lỗi,
-        `harness/runtime/harness_hooks.py` sẽ tự cảnh báo và rơi an toàn về `default_prompt`).
-      - Không xóa mất các khối bằng chứng quan trọng (`<delegation>`, `<verified_facts>`, danh sách `refs` hiện tại)
-        khiến mô hình mất thông tin hoặc bịa `ref`.
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cắt tỉa dòng A11y lặp nhiễu, rút gọn lịch sử hành động cũ chỉ giữ delta gần nhất, hoặc giữ nguyên
-      `default_prompt` để ưu tiên độ an toàn? Mục tiêu là giảm 30–60% token đầu vào để tiến sát ngưỡng
-      thưởng chi phí `+5` (`T <= 0,5 × T₀`) mà không làm giảm tỷ lệ vượt phòng `A`.
-    """
-    # [Bước TODO 5.1]: Tùy chọn tối ưu — cắt bớt các dòng nhiễu lặp lại trong `default_prompt`
-    # nhưng giữ trọn `refs` hiện hành, `<delegation>`, `<verified_facts>` và cảnh báo `alerts`.
-    _ = (snapshot, route, ctx)
-    return default_prompt
+    prompt = prefix + marker + current
+    if len(prompt) <= _LIMIT:
+        return prompt if prompt.strip() else default_prompt
+    # Dành chỗ cho ủy thác ở đầu và các ref hiện tại ở cuối khi vượt trần.
+    gap = "\n[… đã lược bớt dữ liệu, không suy đoán phần thiếu …]\n"
+    head = min(len(prefix), _LIMIT // 2) or _LIMIT // 2
+    return prompt[:head] + gap + prompt[-(_LIMIT - head - len(gap)):]
