@@ -28,11 +28,11 @@ def _compact_block(match: re.Match[str]) -> str:
     if tag == "progress_log" and isinstance(data, dict):
         log = data.get("tried_actions_log")
         if isinstance(log, list):
-            # Giữ chi tiết các bước gần nhất và mọi lần bị chặn/thất bại.
+            # Giữ chi tiết các bước gần nhất và tối đa ba lỗi cũ.
             data["tried_actions_log"] = [
                 item for item in log[:-5]
                 if not isinstance(item, dict) or not item.get("ok") or item.get("gate_verdict") != "ALLOW"
-            ] + log[-5:]
+            ][-3:] + log[-5:]
     compact = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     return f"<{tag}>\n{header}{compact}\n</{tag}>"
 

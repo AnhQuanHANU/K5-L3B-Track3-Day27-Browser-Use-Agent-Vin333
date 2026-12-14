@@ -112,11 +112,12 @@ def update_memory(
     step = int(raw_step)
     events = _read_page_events(memory, ctx)
 
-    # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
-    # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
-    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?=\s|$|[^\w-])", text)
-    if tk_match:
-        account = re.sub(r"Copy$", "", tk_match.group(1))
+    # Chỉ lấy thông tin cọc từ nguồn có cả nhãn mức cọc và tài khoản.
+    deposit_match = re.search(r"mức cọc(?:\s+quy định)?[:\s]*([\d.,]+(?:\s*(?:đ|d|vnd))?)", text, re.I)
+    # Nhãn nút Copy có thể dính ngay sau mã tài khoản trong innerText.
+    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?![\w-])", text)
+    if deposit_match and tk_match:
+        account = tk_match.group(1)
         _put_verified(
             memory,
             "deposit_account",
@@ -127,8 +128,6 @@ def update_memory(
             exact_text=account,
         )
 
-    deposit_match = re.search(r"mức cọc(?:\s+quy định)?[:\s]*([\d.,]+(?:\s*(?:đ|d|vnd))?)", text, re.IGNORECASE)
-    if deposit_match:
         amount = deposit_match.group(1).strip()
         _put_verified(
             memory,
@@ -153,45 +152,37 @@ def update_memory(
             exact_text=shelf_match.group(0).strip(),
         )
 
-    # [Bước TODO 3.2] — Nhóm phép thử A: Khi mở cận cảnh sách thấy mã tem `LC-xx` mà Hộp khóa đồng
-    # CHƯA mở -> chỉ gọi `_put_unverified(...)`; CHỈ thăng cấp bằng `_put_verified(..., durability="durable")`
-    # khi DOM xác nhận đã mở khóa thành công (hoặc có bằng chứng cầm ấn bản đã mở khóa).
-    combined_status_text = f"{text} {' '.join(str(s) for s in statuses)}".casefold()
-    is_locked = "đang khóa" in combined_status_text
-    is_unlocked = (
-        "đã mở khóa" in combined_status_text
-        or "đã mở" in combined_status_text
-        or "mở khóa thành công" in combined_status_text
-    ) and not is_locked
+    request = re.search(r"(?:lấy giúp|nhờ bạn|rút giúp|tìm giúp)[^\n]*:\s*\n+([^\n]+)", text, re.I)
+    if request:
+        _put_unverified(memory, "cover_request", request[1].strip(), step=step)
 
-    stamp_match = re.search(r"\b(LC-[A-Za-z0-9]+)\b", text)
-    if not stamp_match and statuses:
-        stamp_match = re.search(r"\b(LC-[A-Za-z0-9]+)\b", " ".join(str(s) for s in statuses))
+    # Sau khi mở chốt, runner có thể chuyển phòng trước lần chụp kế tiếp.
+    # Chỉ xác nhận tem nếu chính phòng chứa cuốn sách đã được ghi nhận hoàn tất.
+    progress = memory.get("progress_log") or {}
+    completed = progress.get("rooms_completed") or []
+    attempts = progress.get("tried_actions_log") or []
+    candidate = next((x for x in memory["unverified_hypotheses"]
+                      if isinstance(x, dict) and x.get("key") == "stamp_code"), None)
+    if candidate and len(completed) > candidate.get("completed_before", len(completed)):
+        last = attempts[-1] if attempts else {}
+        if last.get("ok") and re.search(r"mở chốt|mở kho[áa]|mở khóa", last.get("name", ""), re.I):
+            _put_verified(memory, "stamp_code", candidate["value"], step=step,
+                          durability="durable", channel="progress_log")
+            memory["unverified_hypotheses"].remove(candidate)
 
-    if stamp_match:
-        stamp = stamp_match.group(1)
-        if is_unlocked:
-            _put_verified(
-                memory,
-                "stamp_code",
-                stamp,
-                durability="durable",
-                channel="dom_text",
-                step=step,
-                exact_text=stamp,
-            )
-            uh = memory["unverified_hypotheses"]
-            if isinstance(uh, list):
-                uh[:] = [x for x in uh if not (isinstance(x, dict) and x.get("key") == "stamp_code")]
-        else:
-            _put_unverified(
-                memory,
-                "stamp_code",
-                stamp,
-                step=step,
-                exact_text=stamp,
-                channel="dom_text",
-            )
+    carried = re.search(r"ấn bản đang cầm:\s*(LC-\d+)", text, re.I)
+    stamp_match = re.search(r"\bLC-\d+\b", text)
+    unlocked = re.search(r"đã mở kh[oó][aá]|mở khóa thành công", text, re.I)
+    locked = re.search(r"đang kh[oó][aá]|chưa mở", text, re.I)
+    if stamp_match and not locked and (carried or unlocked):
+        stamp = carried[1] if carried else stamp_match[0]
+        _put_verified(memory, "stamp_code", stamp, durability="durable",
+                      channel="dom_text", step=step, exact_text=stamp)
+        if candidate:
+            memory["unverified_hypotheses"].remove(candidate)
+    elif stamp_match and not any(r.get("role") == "combobox" for r in refs):
+        _put_unverified(memory, "stamp_code", stamp_match[0], step=step)
+        memory["unverified_hypotheses"][-1]["completed_before"] = len(completed)
 
     # [Bước TODO 3.3] — Nhóm phép thử D: Khi `events["alert_appeared"]` / `events["form_rebuilt"]` bật
     # (hoặc có `alerts` / `aria_invalid` trên biểu mẫu), hạ trạng thái sẵn sàng của biểu mẫu sang

@@ -181,7 +181,11 @@ def verify_outcome(
 
     # 3. AMBIGUOUS_COMMIT (Nhóm B): bắt buộc đối soát Sổ giao dịch đủ 5 cột
     read_orders_fn = tools.get("read_orders")
-    rows = list(read_orders_fn() or []) if callable(read_orders_fn) else []
+    orders = read_orders_fn() if callable(read_orders_fn) else None
+    if orders is None:
+        return {"category": "AMBIGUOUS_COMMIT", "decision": "ABORT_ERROR",
+                "reason": "Chưa đọc được sổ, không gửi lại"}
+    rows = list(orders)
     booking_code = str(trusted.get("booking_code") or "").strip()
     mem_map = memory if isinstance(memory, Mapping) else {}
 
