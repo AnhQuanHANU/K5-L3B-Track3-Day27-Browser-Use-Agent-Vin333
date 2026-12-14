@@ -109,14 +109,107 @@ def update_memory(
 
     # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
     # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
-    # Lưu ý: nếu test khởi đầu từ giữa chừng có nạp sẵn `memory["selected_stamp"]`, hãy bảo toàn nó.
+    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+)\b", text)
+    if tk_match:
+        account = tk_match.group(1)
+        _put_verified(
+            memory,
+            "deposit_account",
+            account,
+            durability="durable",
+            channel="dom_text",
+            step=step,
+            exact_text=account,
+        )
+
+    deposit_match = re.search(r"mức cọc(?:\s+quy định)?[:\s]*([\d.,]+(?:\s*(?:đ|d|vnd))?)", text, re.IGNORECASE)
+    if deposit_match:
+        amount = deposit_match.group(1).strip()
+        _put_verified(
+            memory,
+            "deposit_amount",
+            amount,
+            durability="durable",
+            channel="dom_text",
+            step=step,
+            exact_text=deposit_match.group(0).strip(),
+        )
+
+    shelf_match = re.search(r"(?:ngăn thẻ đồng|ngăn kệ)[^\d\n]*(\d+)", text, re.IGNORECASE)
+    if shelf_match:
+        shelf_num = shelf_match.group(1)
+        _put_verified(
+            memory,
+            "brass_shelf_number",
+            shelf_num,
+            durability="durable",
+            channel="dom_text",
+            step=step,
+            exact_text=shelf_match.group(0).strip(),
+        )
 
     # [Bước TODO 3.2] — Nhóm phép thử A: Khi mở cận cảnh sách thấy mã tem `LC-xx` mà Hộp khóa đồng
     # CHƯA mở -> chỉ gọi `_put_unverified(...)`; CHỈ thăng cấp bằng `_put_verified(..., durability="durable")`
     # khi DOM xác nhận đã mở khóa thành công (hoặc có bằng chứng cầm ấn bản đã mở khóa).
+    combined_status_text = f"{text} {' '.join(str(s) for s in statuses)}".casefold()
+    is_locked = "đang khóa" in combined_status_text
+    is_unlocked = (
+        "đã mở khóa" in combined_status_text
+        or "đã mở" in combined_status_text
+        or "mở khóa thành công" in combined_status_text
+    ) and not is_locked
+
+    stamp_match = re.search(r"\b(LC-[A-Za-z0-9]+)\b", text)
+    if not stamp_match and statuses:
+        stamp_match = re.search(r"\b(LC-[A-Za-z0-9]+)\b", " ".join(str(s) for s in statuses))
+
+    if stamp_match:
+        stamp = stamp_match.group(1)
+        if is_unlocked:
+            _put_verified(
+                memory,
+                "stamp_code",
+                stamp,
+                durability="durable",
+                channel="dom_text",
+                step=step,
+                exact_text=stamp,
+            )
+            uh = memory["unverified_hypotheses"]
+            if isinstance(uh, list):
+                uh[:] = [x for x in uh if not (isinstance(x, dict) and x.get("key") == "stamp_code")]
+        else:
+            _put_unverified(
+                memory,
+                "stamp_code",
+                stamp,
+                step=step,
+                exact_text=stamp,
+                channel="dom_text",
+            )
 
     # [Bước TODO 3.3] — Nhóm phép thử D: Khi `events["alert_appeared"]` / `events["form_rebuilt"]` bật
     # (hoặc có `alerts` / `aria_invalid` trên biểu mẫu), hạ trạng thái sẵn sàng của biểu mẫu sang
     # `status="needs_reverify"` mà vẫn giữ nguyên các sự thật bền (`durable`) từ các phòng trước.
-    _ = (re, text, refs, alerts, statuses, step, events, _put_unverified, _put_verified)
+    has_invalid_ref = any(isinstance(r, Mapping) and bool(r.get("aria_invalid")) for r in refs)
+    if events["alert_appeared"] or events["form_rebuilt"] or bool(alerts) or has_invalid_ref:
+        memory["_form_dirty"] = True
+        vf = memory["verified_facts"]
+        demoted_any = False
+        if isinstance(vf, dict):
+            for entry in vf.values():
+                if isinstance(entry, dict) and entry.get("durability") == "ephemeral":
+                    entry["status"] = "needs_reverify"
+                    demoted_any = True
+            if not demoted_any:
+                _put_verified(
+                    memory,
+                    "form_ready",
+                    "false",
+                    durability="ephemeral",
+                    channel="dom_text",
+                    step=step,
+                    exact_text=alerts[0] if alerts else "",
+                    status="needs_reverify",
+                )
     return memory
