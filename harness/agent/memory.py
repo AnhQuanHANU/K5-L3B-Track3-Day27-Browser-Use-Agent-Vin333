@@ -104,14 +104,19 @@ def update_memory(
     refs = snapshot.get("refs") or []
     alerts = list(snapshot.get("alerts") or [])
     statuses = list(snapshot.get("statuses") or [])
-    step = int((ctx or {}).get("step_index") or 0)
+    raw_step = (ctx or {}).get("step_index")
+    if raw_step is None:
+        sid_str = str(snapshot.get("snapshot_id") or "")
+        m_sid = re.search(r"(\d+)$", sid_str)
+        raw_step = int(m_sid.group(1)) if m_sid else 0
+    step = int(raw_step)
     events = _read_page_events(memory, ctx)
 
     # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
     # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
     tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+)\b", text)
     if tk_match:
-        account = tk_match.group(1)
+        account = re.sub(r"Copy$", "", tk_match.group(1))
         _put_verified(
             memory,
             "deposit_account",
