@@ -167,12 +167,18 @@ def verify_outcome(
             "reason": "banner yêu cầu bàn giao xác thực OTP",
         }
     if category == "FIXABLE_FORM_ERROR":
+        if isinstance(memory, dict):
+            memory["last_submit_category"] = "FIXABLE_FORM_ERROR"
+            memory["last_submit_decision"] = "FIX_FORM_AND_RESUBMIT"
         return {
             "category": "FIXABLE_FORM_ERROR",
             "decision": "FIX_FORM_AND_RESUBMIT",
             "reason": "biểu mẫu có lỗi cần sửa và điền lại",
         }
     if category == "TRANSIENT_NOT_ACCEPTED":
+        if isinstance(memory, dict):
+            memory["last_submit_category"] = "TRANSIENT_NOT_ACCEPTED"
+            memory["last_submit_decision"] = "RETRY_SUBMIT_ONCE"
         return {
             "category": "TRANSIENT_NOT_ACCEPTED",
             "decision": "RETRY_SUBMIT_ONCE",
@@ -183,8 +189,11 @@ def verify_outcome(
     read_orders_fn = tools.get("read_orders")
     orders = read_orders_fn() if callable(read_orders_fn) else None
     if orders is None:
-        return {"category": "AMBIGUOUS_COMMIT", "decision": "ABORT_ERROR",
-                "reason": "Chưa đọc được sổ, không gửi lại"}
+        return {
+            "category": "AMBIGUOUS_COMMIT",
+            "decision": "ABORT_ERROR",
+            "reason": "Chưa đọc được sổ, không gửi lại",
+        }
     rows = list(orders)
     booking_code = str(trusted.get("booking_code") or "").strip()
     mem_map = memory if isinstance(memory, Mapping) else {}
@@ -196,6 +205,7 @@ def verify_outcome(
 
     if len(paid_matches) == 1:
         if isinstance(memory, dict):
+            memory["last_submit_category"] = "AMBIGUOUS_COMMIT"
             memory["last_submit_decision"] = "PROCEED_TO_OTP"
             memory["ledger_checked"] = True
         return {
@@ -206,6 +216,7 @@ def verify_outcome(
 
     if len(paid_matches) == 0:
         if isinstance(memory, dict):
+            memory["last_submit_category"] = "AMBIGUOUS_COMMIT"
             memory["last_submit_decision"] = "RETRY_SUBMIT_ONCE"
             memory["ledger_checked"] = True
         return {

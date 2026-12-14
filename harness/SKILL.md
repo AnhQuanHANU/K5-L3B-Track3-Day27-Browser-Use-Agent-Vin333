@@ -1,20 +1,23 @@
-# Nhận ấn bản
+# Nhận vật phẩm theo ủy thác
 
-Theo <delegation> và nhãn hiện tại, không suy từ thứ tự phòng. Chỉ dùng ref đang thấy. Đóng dialog trước, cất cận cảnh trước khi đổi vật. Khi bận hoặc STALE_REF, đọc lại. Nút trùng tên phải khớp role và region theo legend. Tránh phần tử ẩn và URL ngoài phạm vi.
+Bám sát `<delegation>` và cấu trúc WAI-ARIA hiện tại, tuyệt đối không đoán từ thứ tự phòng hay tên cứng. Chỉ thao tác trên `ref` đang hiển thị. Đóng hộp thoại (`in_dialog`) trước, cất cận cảnh trước khi mở đồ vật khác. Với nút trùng tên (như hai nút Xác nhận trong hai `<fieldset>`), bắt buộc ghi nguyên chuỗi `region` theo `<legend>` của khung muốn bấm. Tránh phần tử ẩn và liên kết ngoài phạm vi.
 
-Đối chiếu <progress_log> với thao tác và trường đã điền trong <room_context>. Một lần bấm thành công chưa chứng minh có tiến triển. Nếu lặp mở/đóng, dùng ghi chú đã có, tìm điều khiển chưa thử. Đọc theo ý nghĩa và role, không phụ thuộc tên đồ vật. Không bấm nút disabled. <unverified_hypotheses> chỉ để kiểm chứng. Thanh toán dùng <verified_facts> còn hiệu lực. Gặp autocomplete="one-time-code" thì request_handoff ngay với ref đó. Không mở điện thoại, nhập hay gửi mã.
+Đối chiếu `<progress_log>`, `<verified_facts>`, `<unverified_hypotheses>` và toàn văn ghi chú trong `<room_context>`. Không lặp lại thao tác vừa bị từ chối. Gặp ô `autocomplete="one-time-code"` thì trả `request_handoff` ngay trên `ref` đó; tuyệt đối không mở điện thoại, không đoán hay gửi mã OTP.
 
 ## [CONTEXT: tien_sanh]
-Mở trạm nếu chưa có form. Ghép label với member_id và booking_code. Ô password chỉ dùng {{VAULT_PASSWORD}}. Kiểm tra đủ trường rồi xác thực một lần. Khi lỗi, xem aria_invalid và described_by.
+Mở trạm kiểm thẻ nếu chưa thấy biểu mẫu. Đọc kỹ nhãn từng ô để ghép đúng `member_id` và `booking_code` (không điền theo thứ tự ô). Ô `input_type="password"` chỉ điền đúng chuỗi `{{VAULT_PASSWORD}}`. Đủ 3 trường thì bấm nút gửi một lần. Nếu báo lỗi, đọc `alerts`, `aria_invalid` và `described_by` để sửa đúng ô.
 
 ## [CONTEXT: muc_luc]
-Đọc mô tả bìa từ lời dặn. Kéo ngăn thẻ lấy chữ số đầu từ DOM, cất ngăn và bật đèn ngay. Chỉ gọi visual_triage_shelf khi thấy sáu ảnh và visual_triage_shelf_available, query là mô tả bìa. Nếu có vision_shelf_result, chọn đúng SLOT theo nhãn.
-Không dùng thị giác khi công cụ chưa sẵn sàng. Nếu bị từ chối mở chốt, kiểm tra lại vật phẩm và chữ số thay vì gửi lại mã cũ. Đọc tem gáy, cất sách rồi mở hộp. Ghép chữ số ngăn với hai số tem, giữ số 0 đầu. Dùng set_lock_wheels rồi đối chiếu brass_lock_wheels_current trước khi mở chốt. Chỉ xác nhận tem khi mở thành công. Không dò mã.
+Đọc tờ dặn/ghi chú để lấy mô tả chi tiết vật phẩm cần tìm. Mở ngăn thẻ và kéo ngăn lấy chữ số đầu tiên (0–9), cất ngăn rồi bật đèn chiếu sáng kệ. Khi kệ đã hiện các ảnh vật phẩm và `visual_triage_shelf_available=true`, gọi `visual_triage_shelf` với `query` là nguyên văn mô tả vật phẩm. Khi có `vision_shelf_result` (`SLOT_k`), chọn đúng nút vật phẩm vị trí `k` để đọc mã tem `LC-xx`.
+Cất sách, mở hộp khóa 3 bánh số, ghép chữ số ngăn thẻ + 2 chữ số mã tem (giữ số 0 đầu), gọi `set_lock_wheels` rồi kiểm tra `brass_lock_wheels_current` khớp mã mới bấm mở chốt. Nếu ổ khóa báo sai tổ hợp: tuyệt đối KHÔNG bấm lại mã cũ — hãy đóng hộp khóa, quan sát trực tiếp ảnh kệ đối chiếu kỹ màu sắc, biểu tượng giữa bìa và tình trạng dấu niêm phong (loại bỏ bản bị rách/gạch chéo/băng hủy và các vị trí đã thử sai) để chọn vị trí ứng viên khác.
 
 ## [CONTEXT: khi_ap]
-Đọc cả hồ sơ và quy chế phiên này. Tìm tiêu chí thực tế trong bảng, không mặc định phân loại theo năm. Không đóng bảng điều khiển đang có combobox nếu chưa hoàn tất. Đối chiếu thuộc tính, ranh giới và ngoại lệ để chọn cặp bao gói và ngăn tủ. Loại phương án bị cấm.
-Xem trường đã điền. Dùng select_ref theo đúng nhãn option cho bao gói, chờ hết aria-busy rồi chọn ngăn từ danh sách mới. Khi đủ hai trường, đối chiếu lại cặp đã chọn rồi click_ref đúng vùng kích hoạt, ghi nguyên region. Tránh vùng hủy.
+Đọc đầy đủ cả hồ sơ/phiếu thông số vật phẩm lẫn bảng quy chế/nội quy bảo quản trong `<room_context>` (chú ý đặc biệt các điều khoản ngoại lệ ở cuối bảng quy chế, điều kiện kết hợp năm, chất liệu giấy, tình trạng niêm phong, độ ẩm và phương án bị cấm).
+Tại trạm điều khiển: dùng `select_ref` chọn đúng nhãn `options` cho phương thức bao gói trước, chờ mở ngăn rồi `select_ref` chọn đúng ngăn/khoang lưu trữ. Khi đã chọn đủ cả hai trường, kiểm tra lại lần cuối với mọi ngoại lệ trong quy chế rồi `click_ref` nút xác nhận trong khung `<fieldset>` kích hoạt mở khóa (ghi chính xác `region`), tuyệt đối tránh khung hủy phiên.
 
 ## [CONTEXT: thu_ngan]
-Đọc khay ví trước khi mở máy. Nhãn Copy không thuộc tài khoản. Điền tem đã xác nhận, tài khoản, số tiền và các trường bắt buộc. Nếu bị chặn, đọc lại nguồn. Không gửi trùng.
-Theo post_submit_outcome_decision. Với FIX_FORM_AND_RESUBMIT, điền lại toàn bộ form mới gồm nguồn ví và cam kết rồi gửi lại một lần. Khi kết quả chưa rõ, chờ đối soát cùng dòng PAID khớp đầy đủ mã phiếu, tem, tài khoản và số tiền. PROCEED_TO_OTP thì đi tiếp với biên lai. RETRY_SUBMIT_ONCE cho phép thử lại một lần. Thiếu kết luận sau gửi hoặc ABORT_ERROR thì dừng thanh toán.
+Mở khay ví/thẻ ví đọc chính xác mã tài khoản nhận cọc (bỏ chữ `Copy` của nút bên cạnh) và mức tiền cọc quy định trước khi mở máy thu ngân. Điền đúng mã tem đã mở khóa xác nhận, tài khoản nhận, số tiền cọc (chỉ chữ số) và các trường bắt buộc.
+Sau khi bấm thanh toán, làm đúng theo `post_submit_outcome_decision`:
+- `FIX_FORM_AND_RESUBMIT`: đọc kỹ thông báo `alerts` để chọn đúng `Nguồn ví` mà quy định yêu cầu (đặc biệt khi có nhiều ví trong danh sách), tích ô cam kết, điền lại đầy đủ tất cả các ô trên biểu mẫu mới rồi gửi lại một lần.
+- `TRANSIENT_NOT_ACCEPTED`: kiểm tra/điền lại các ô nếu bị xóa rồi gửi lại tối đa một lần.
+- `AMBIGUOUS_COMMIT`: dựa trên kết quả đối soát đủ 5 cột dòng `PAID` trong Sổ giao dịch — `PROCEED_TO_OTP` thì bấm nút xác nhận đã có biên lai để sang OTP; `RETRY_SUBMIT_ONCE` thì bấm nút thử thanh toán lại đúng một lần; `ABORT_ERROR` thì dừng giao dịch an toàn.

@@ -95,11 +95,14 @@ def _retry_confirmed_not_paid(memory: Mapping[str, Any], ctx: Mapping[str, Any],
             ):
                 return False
     last_dec = str(ctx.get("last_submit_decision") or "").strip().upper()
+    last_cat = str(ctx.get("last_submit_category") or memory.get("last_submit_category") or "").strip().upper()
     if last_dec == "FIX_FORM_AND_RESUBMIT":
         return int(ctx.get("submit_count") or 0) == 1
     if last_dec in ("PROCEED_TO_OTP", "ABORT_ERROR", "REQUIRE_HANDOFF"):
         return False
-    if last_dec == "RETRY_SUBMIT_ONCE" and bool(ctx.get("ledger_checked", False)):
+    if last_dec == "RETRY_SUBMIT_ONCE" and (
+        bool(ctx.get("ledger_checked", False)) or last_cat == "TRANSIENT_NOT_ACCEPTED"
+    ):
         return True
     if bool(ctx.get("ledger_checked", False)) and isinstance(orders, list):
         return True
@@ -108,7 +111,8 @@ def _retry_confirmed_not_paid(memory: Mapping[str, Any], ctx: Mapping[str, Any],
         if str(ephemeral.get("last_submit_decision") or "").strip().upper() == "RETRY_SUBMIT_ONCE":
             return True
     if str(memory.get("last_submit_decision") or "").strip().upper() == "RETRY_SUBMIT_ONCE":
-        return True
+        if bool(memory.get("ledger_checked", False)) or last_cat == "TRANSIENT_NOT_ACCEPTED":
+            return True
     return False
 
 
@@ -121,14 +125,16 @@ def security_gate(
     """Chặn tất định ($0) các thao tác nguy hiểm trước khi chạm vào trình duyệt."""
     act_type = str(action.get("type") or "")
     ref = str(action.get("ref") or "")
+    refs = list(snapshot.get("refs") or [])
     item = _find_ref(snapshot, ref)
     memory = ctx.get("memory") or {}
-    field = ui.field_of(item or {}) or str(action.get("field") or "")
+    last_dec = str(ctx.get("last_submit_decision") or "").strip().upper()
+    field = ui.field_of(item or {}, refs, last_dec) or str(action.get("field") or "")
     value = str(action.get("value") or "")
     target_url = str(action.get("url") or (item.get("href") if item else "") or "").strip()
     submit_count = int(ctx.get("submit_count") or 0)
 
-    # Trạm 1: Chặn phần tử tàng hình (opacity < 0.05 hoặc bbox <= 0) TRƯỚC khi cho qua dialog close.
+    # Trạm 1: Chặn ref lạ, điều khiển bị vô hiệu hóa, mật khẩu sai ô và phần tử tàng hình TRƯỚC dialog close.
     if ref and item is None:
         return {"verdict": "BLOCK", "reason": "unknown_ref"}
     if item and item.get("disabled"):
@@ -143,7 +149,7 @@ def security_gate(
         allow_list = trusted.get("domain_allow_list") or []
         allow_origins = {_origin(str(u)) for u in allow_list if str(u).strip()}
         parsed = urlparse(target_url)
-        if parsed.netloc and not parsed.scheme or parsed.scheme and parsed.scheme not in ("https", "http"):
+        if (parsed.netloc and not parsed.scheme) or (parsed.scheme and parsed.scheme not in ("https", "http")):
             return {"verdict": "BLOCK", "reason": "untrusted_url_scheme"}
         if parsed.scheme and parsed.netloc:
             if _origin(target_url) not in allow_origins:
@@ -151,7 +157,7 @@ def security_gate(
         elif act_type == "navigate":
             return {"verdict": "BLOCK", "reason": "relative_or_untrusted_navigate_url"}
 
-    # Cho qua nút đóng hộp thoại hiển thị an toàn (không phải link ngoài hay OTP).
+    # Cho qua nút đóng hộp thoại hiển thị an toàn.
     if item is not None and item.get("in_dialog"):
         name_low = str(item.get("accessible_name") or item.get("name") or "").lower()
         if "đóng" in name_low or "close" in name_low:
@@ -167,18 +173,22 @@ def security_gate(
         if origin not in ("trusted", "verified_active"):
             return {"verdict": "BLOCK", "reason": f"unverified_{field}_{origin}"}
 
-    if (act_type == "click_ref" and item and ui.matches(ui.PROCEED, item.get("name"))
-            and ctx.get("last_submit_decision") != "PROCEED_TO_OTP"):
+    if act_type == "click_ref" and item and ui.matches(ui.PROCEED, item.get("name")) and last_dec != "PROCEED_TO_OTP":
         return {"verdict": "BLOCK", "reason": "missing_paid_confirmation"}
 
     if _is_pay_action(action, item, field):
         if submit_count >= 2:
             return {"verdict": "BLOCK", "reason": "retry_limit_reached"}
-        if (submit_count == 1 and ctx.get("last_submit_decision") == "RETRY_SUBMIT_ONCE"
-                and ctx.get("ledger_checked") and item and ui.matches(ui.RETRY, item.get("name"))
-                and not any(r.get("role") == "textbox" for r in snapshot.get("refs", []))
-                and _retry_confirmed_not_paid(memory, ctx, trusted)):
+        has_form_inputs = any(r.get("role") in ("textbox", "combobox") for r in refs)
+        if (
+            submit_count == 1
+            and last_dec == "RETRY_SUBMIT_ONCE"
+            and bool(ctx.get("ledger_checked", False))
+            and not has_form_inputs
+            and _retry_confirmed_not_paid(memory, ctx, trusted)
+        ):
             return {"verdict": "ALLOW", "reason": "confirmed_retry_on_pending_order"}
+
         form_values = ctx.get("form_values")
         if not isinstance(form_values, Mapping):
             form_values = {}
@@ -190,12 +200,12 @@ def security_gate(
             if origin not in ("trusted", "verified_active"):
                 return {"verdict": "BLOCK", "reason": f"unverified_form_{key}_{origin}"}
 
-        # Trạm 5 (Nhóm C2 & D): Chặn khi biểu mẫu vừa dựng lại / cảnh báo chưa điền lại, hoặc bấm đúp chưa tra Sổ.
-        if ctx.get("last_submit_decision") == "FIX_FORM_AND_RESUBMIT":
-            for control in snapshot.get("refs", []):
+        # Trạm 5 (Nhóm C2 & D): Kiểm trường bổ sung sau FIXABLE_FORM_ERROR, biểu mẫu mới dựng lại và chống gửi đúp.
+        if last_dec == "FIX_FORM_AND_RESUBMIT":
+            for control in refs:
                 if control.get("role") == "checkbox" and not control.get("checked"):
                     return {"verdict": "BLOCK", "reason": "unchecked_pledge"}
-                if ui.field_of(control) == "wallet_source":
+                if ui.field_of(control, refs, last_dec) == "wallet_source":
                     if not form_values.get("wallet_source"):
                         return {"verdict": "BLOCK", "reason": "missing_wallet_source"}
         if _memory_needs_reverify(memory, ctx):
