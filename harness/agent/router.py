@@ -35,11 +35,20 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         context = "tien_sanh"
     # Khi thiếu tín hiệu, context_id=None để runtime nạp đủ hướng dẫn.
 
+    # Sau khi đã giải quy chế, chỉ còn đối chiếu lựa chọn và legend xác nhận.
+    fields = ctx.get("form_values") or {}
+    confirm = (context == "khi_ap" and fields.get("package") and fields.get("cabinet")
+               and sum(r.get("role") == "button" and "kích hoạt" in r.get("region", "").casefold()
+                       for r in refs) == 1)
     effort = "low"
     if failures >= 2 or ctx.get("weak_requested_upgrade"):
         model, effort, reason = "gemini-3.8-flash", "medium", "Cần xem lại chiến lược sau lỗi hoặc yêu cầu nâng cấp"
-    elif alert or otp or (context == "thu_ngan" and form) or (context == "khi_ap" and form):
-        model, effort, reason = "gemini-3.5-flash-lite", "medium", "Kiểm tra cảnh báo, giao dịch hoặc quy chế"
+    elif alert or otp or (context == "thu_ngan" and form):
+        model, effort, reason = "gemini-3.5-flash-lite", "medium", "Kiểm tra cảnh báo hoặc giao dịch"
+    elif confirm and not failures:
+        model, reason = "gemini-3.1-flash-lite", "Đã chọn đủ hai trường, kiểm tra vùng xác nhận"
+    elif context == "khi_ap" and form:
+        model, effort, reason = "gemini-3.5-flash-lite", "medium", "Đối chiếu hồ sơ với quy chế"
     elif form or shelf or failures or "bánh số" in labels:
         model, reason = "gemini-3.1-flash-lite", "Đọc biểu mẫu, kết quả thị giác hoặc kiểm tra lại thao tác"
     else:
