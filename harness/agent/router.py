@@ -1,6 +1,7 @@
 """Chọn hướng dẫn và mức suy luận theo giao diện đang hiển thị."""
 from __future__ import annotations
 
+from harness.agent import semantics as ui
 from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
@@ -23,14 +24,16 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         context = "thu_ngan"
     elif password:
         context = "tien_sanh"
-    elif shelf or any(s in labels for s in ("bánh số", "tờ dặn", "ngăn thẻ", "gáy sách", "đèn bàn")):
+    elif shelf or "bánh số" in labels:
         context = "muc_luc"
-    elif any(s in labels for s in ("cọc", "thanh toán", "giao dịch", "nguồn ví", "thu ngân", "nhận tiền")):
+    elif any(ui.field_of(r) in ("artifact_stamp", "amount", "receiver", "wallet_source") for r in refs):
         context = "thu_ngan"
-    elif roles.count("combobox") >= 2 or any(
-        s in labels for s in ("bảo quản", "bao gói", "ngăn tủ", "quy chế", "khí áp", "hồ sơ")
-    ):
+    elif "combobox" in roles or any(ui.matches(p, labels) for p in (ui.DOSSIER, ui.RULES, ui.PACK, "khí áp")):
         context = "khi_ap"
+    elif any(ui.matches(p, labels) for p in (ui.CASHIER, ui.WALLET, "cọc|giao dịch|thu ngân|thanh toán")):
+        context = "thu_ngan"
+    elif any(ui.matches(p, labels) for p in (ui.NOTE, ui.DRAWER, ui.LIGHT, ui.LOCK, "gáy sách")):
+        context = "muc_luc"
     elif any(s in labels for s in ("kiểm thẻ", "mật khẩu", "phiếu hẹn", "đăng nhập")):
         context = "tien_sanh"
     # Khi thiếu tín hiệu, context_id=None để runtime nạp đủ hướng dẫn.
@@ -43,7 +46,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     effort = "low"
     if failures >= 2 or ctx.get("weak_requested_upgrade"):
         model, effort, reason = "gemini-3.8-flash", "medium", "Cần xem lại chiến lược sau lỗi hoặc yêu cầu nâng cấp"
-    elif alert or otp or (context == "thu_ngan" and form):
+    elif alert or otp or ctx.get("_stalled") or (context == "thu_ngan" and form):
         model, effort, reason = "gemini-3.5-flash-lite", "medium", "Kiểm tra cảnh báo hoặc giao dịch"
     elif confirm and not failures:
         model, reason = "gemini-3.1-flash-lite", "Đã chọn đủ hai trường, kiểm tra vùng xác nhận"

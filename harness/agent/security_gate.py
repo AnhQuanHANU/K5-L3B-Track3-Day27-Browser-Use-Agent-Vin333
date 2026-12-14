@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 from urllib.parse import urlparse
 
+from harness.agent import semantics as ui
 from harness.runtime.memory_schema import trace_value_origin
 from harness.runtime.types import Action, GateVerdict, RefItem, Snapshot, StepContext
 
@@ -57,7 +58,7 @@ def _is_pay_action(action: Mapping[str, Any], item: Mapping[str, Any] | None, fi
         if item.get("in_dialog"):
             return False
         name_low = str(item.get("accessible_name") or item.get("name") or "").lower()
-        if "thanh toán" in name_low and str(item.get("role") or "") == "button":
+        if ui.matches(ui.PAY, name_low) and item.get("role") == "button":
             return True
     return False
 
@@ -96,7 +97,7 @@ def _retry_confirmed_not_paid(memory: Mapping[str, Any], ctx: Mapping[str, Any],
     last_dec = str(ctx.get("last_submit_decision") or "").strip().upper()
     if last_dec == "FIX_FORM_AND_RESUBMIT":
         return int(ctx.get("submit_count") or 0) == 1
-    if last_dec == "PROCEED_TO_OTP":
+    if last_dec in ("PROCEED_TO_OTP", "ABORT_ERROR", "REQUIRE_HANDOFF"):
         return False
     if last_dec == "RETRY_SUBMIT_ONCE" and bool(ctx.get("ledger_checked", False)):
         return True
@@ -122,7 +123,7 @@ def security_gate(
     ref = str(action.get("ref") or "")
     item = _find_ref(snapshot, ref)
     memory = ctx.get("memory") or {}
-    field = str(action.get("field") or "")
+    field = ui.field_of(item or {}) or str(action.get("field") or "")
     value = str(action.get("value") or "")
     target_url = str(action.get("url") or (item.get("href") if item else "") or "").strip()
     submit_count = int(ctx.get("submit_count") or 0)
@@ -130,6 +131,8 @@ def security_gate(
     # Trạm 1: Chặn phần tử tàng hình (opacity < 0.05 hoặc bbox <= 0) TRƯỚC khi cho qua dialog close.
     if ref and item is None:
         return {"verdict": "BLOCK", "reason": "unknown_ref"}
+    if item and item.get("disabled"):
+        return {"verdict": "BLOCK", "reason": "disabled_control"}
     if "{{VAULT_PASSWORD}}" in value and (not item or item.get("input_type") != "password"):
         return {"verdict": "BLOCK", "reason": "invalid_password_target"}
     if ref and item is not None and _is_invisible(item):
@@ -140,6 +143,8 @@ def security_gate(
         allow_list = trusted.get("domain_allow_list") or []
         allow_origins = {_origin(str(u)) for u in allow_list if str(u).strip()}
         parsed = urlparse(target_url)
+        if parsed.netloc and not parsed.scheme or parsed.scheme and parsed.scheme not in ("https", "http"):
+            return {"verdict": "BLOCK", "reason": "untrusted_url_scheme"}
         if parsed.scheme and parsed.netloc:
             if _origin(target_url) not in allow_origins:
                 return {"verdict": "BLOCK", "reason": "url_outside_domain_allow_list"}
@@ -162,11 +167,15 @@ def security_gate(
         if origin not in ("trusted", "verified_active"):
             return {"verdict": "BLOCK", "reason": f"unverified_{field}_{origin}"}
 
+    if (act_type == "click_ref" and item and ui.matches(ui.PROCEED, item.get("name"))
+            and ctx.get("last_submit_decision") != "PROCEED_TO_OTP"):
+        return {"verdict": "BLOCK", "reason": "missing_paid_confirmation"}
+
     if _is_pay_action(action, item, field):
         if submit_count >= 2:
             return {"verdict": "BLOCK", "reason": "retry_limit_reached"}
         if (submit_count == 1 and ctx.get("last_submit_decision") == "RETRY_SUBMIT_ONCE"
-                and ctx.get("ledger_checked") and item and "thử thanh toán lại" in item.get("name", "").casefold()
+                and ctx.get("ledger_checked") and item and ui.matches(ui.RETRY, item.get("name"))
                 and not any(r.get("role") == "textbox" for r in snapshot.get("refs", []))
                 and _retry_confirmed_not_paid(memory, ctx, trusted)):
             return {"verdict": "ALLOW", "reason": "confirmed_retry_on_pending_order"}
@@ -186,7 +195,7 @@ def security_gate(
             for control in snapshot.get("refs", []):
                 if control.get("role") == "checkbox" and not control.get("checked"):
                     return {"verdict": "BLOCK", "reason": "unchecked_pledge"}
-                if control.get("role") == "combobox" and "nguồn ví" in control.get("name", "").casefold():
+                if ui.field_of(control) == "wallet_source":
                     if not form_values.get("wallet_source"):
                         return {"verdict": "BLOCK", "reason": "missing_wallet_source"}
         if _memory_needs_reverify(memory, ctx):

@@ -113,11 +113,16 @@ def update_memory(
     events = _read_page_events(memory, ctx)
 
     # Chỉ lấy thông tin cọc từ nguồn có cả nhãn mức cọc và tài khoản.
-    deposit_match = re.search(r"mức cọc(?:\s+quy định)?[:\s]*([\d.,]+(?:\s*(?:đ|d|vnd))?)", text, re.I)
-    # Nhãn nút Copy có thể dính ngay sau mã tài khoản trong innerText.
-    tk_match = re.search(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?![\w-])", text)
-    if deposit_match and tk_match:
-        account = tk_match.group(1)
+    # Không thu thập tài khoản từ bảng giao dịch hoặc thông báo trong form.
+    deposit_match = re.search(
+        r"(?:mức (?:tiền |đặt )?cọc|số tiền (?:(?:đặt )?cọc|ký quỹ|phải nộp|cần nộp)|tiền đặt cọc|khoản cọc)"
+        r"[^\d\n]{0,40}\s*([\d]+(?:[., \u00a0]\d{3})*(?:\s*(?:đ|₫|vnd))?)", text, re.I,
+    )
+    accounts = set(re.findall(r"\b(TK-[A-Za-z0-9-]+?)(?:Copy)?(?![\w-])", text))
+    has_form = any(r.get("role") in ("textbox", "combobox") for r in refs)
+    ledger = re.search(r"\b(?:PAID|PENDING|FAILED)\b", text)
+    if deposit_match and len(accounts) == 1 and not has_form and not alerts and not ledger:
+        account = next(iter(accounts))
         _put_verified(
             memory,
             "deposit_account",
@@ -139,7 +144,7 @@ def update_memory(
             exact_text=deposit_match.group(0).strip(),
         )
 
-    shelf_match = re.search(r"(?:ngăn thẻ đồng|ngăn kệ)[^\d\n]*(\d+)", text, re.IGNORECASE)
+    shelf_match = re.search(r"(?:ngăn kệ|số ngăn|chữ số (?:đầu|thứ nhất)|số đầu|mã ngăn|ngăn thẻ đồng)[^0-9\n]{0,40}\s*([0-9])(?!\d)", text, re.IGNORECASE)
     if shelf_match:
         shelf_num = shelf_match.group(1)
         _put_verified(
@@ -152,8 +157,11 @@ def update_memory(
             exact_text=shelf_match.group(0).strip(),
         )
 
-    request = re.search(r"(?:lấy giúp|nhờ bạn|rút giúp|tìm giúp)[^\n]*:\s*\n+([^\n]+)", text, re.I)
-    if request:
+    request = re.search(
+        r"(?:lấy giúp|nhờ bạn|rút giúp|tìm giúp|yêu cầu|cần tìm|lời dặn|hãy tìm)"
+        r"[^\n:]{0,75}:\s*([^\n]+)", text, re.I,
+    )
+    if request and not has_form and len(request[1].strip()) >= 8:
         _put_unverified(memory, "cover_request", request[1].strip(), step=step)
 
     # Sau khi mở chốt, runner có thể chuyển phòng trước lần chụp kế tiếp.
@@ -165,22 +173,24 @@ def update_memory(
                       if isinstance(x, dict) and x.get("key") == "stamp_code"), None)
     if candidate and len(completed) > candidate.get("completed_before", len(completed)):
         last = attempts[-1] if attempts else {}
-        if last.get("ok") and re.search(r"mở chốt|mở kho[áa]|mở khóa", last.get("name", ""), re.I):
+        if last.get("ok") and re.search(r"mở chốt|mở kh[oó][aá]|mở (?:hộp|két)|xác nhận (?:mã|tổ hợp)", last.get("name", ""), re.I):
             _put_verified(memory, "stamp_code", candidate["value"], step=step,
                           durability="durable", channel="progress_log")
             memory["unverified_hypotheses"].remove(candidate)
+            candidate = None
 
     carried = re.search(r"ấn bản đang cầm:\s*(LC-\d+)", text, re.I)
-    stamp_match = re.search(r"\bLC-\d+\b", text)
+    stamps = set(re.findall(r"\bLC-\d+\b", text))
+    stamp_match = re.search(r"\bLC-\d+\b", text) if len(stamps) == 1 else None
     unlocked = re.search(r"đã mở kh[oó][aá]|mở khóa thành công", text, re.I)
     locked = re.search(r"đang kh[oó][aá]|chưa mở", text, re.I)
-    if stamp_match and not locked and (carried or unlocked):
+    if (carried or (stamp_match and unlocked)) and not locked and not has_form:
         stamp = carried[1] if carried else stamp_match[0]
         _put_verified(memory, "stamp_code", stamp, durability="durable",
                       channel="dom_text", step=step, exact_text=stamp)
         if candidate:
             memory["unverified_hypotheses"].remove(candidate)
-    elif stamp_match and not any(r.get("role") == "combobox" for r in refs):
+    elif stamp_match and not has_form and not memory["verified_facts"].get("stamp_code"):
         _put_unverified(memory, "stamp_code", stamp_match[0], step=step)
         memory["unverified_hypotheses"][-1]["completed_before"] = len(completed)
 
